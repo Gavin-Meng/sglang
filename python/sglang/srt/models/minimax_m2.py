@@ -204,9 +204,16 @@ def rmsnorm_apply_kernel_serial(
     tl.store(out2_row + offsets2, out2, mask=mask2)
 
 
+def _rms_unit_inner_stride(x: torch.Tensor) -> torch.Tensor:
+    # Q/K splits can have padded rows. Only the feature axis must be dense.
+    return x if x.stride(-1) == 1 else x.contiguous()
+
+
 @debug_kernel_api
 def rms_sumsq_serial(x1: torch.Tensor, x2: torch.Tensor) -> torch.Tensor:
     assert x1.is_cuda and x2.is_cuda
+    x1 = _rms_unit_inner_stride(x1)
+    x2 = _rms_unit_inner_stride(x2)
     B, D1 = x1.shape
     B2, D2 = x2.shape
     assert B == B2
@@ -254,6 +261,10 @@ def rms_apply_serial(
     eps: float = 1e-5,
 ) -> torch.Tensor:
     assert x1.is_cuda and x2.is_cuda and w1.is_cuda and w2.is_cuda and sum_sq.is_cuda
+    x1 = _rms_unit_inner_stride(x1)
+    x2 = _rms_unit_inner_stride(x2)
+    w1, w2 = w1.contiguous(), w2.contiguous()
+    sum_sq = sum_sq.contiguous()
     B, D1 = x1.shape
     B2, D2 = x2.shape
     assert B == B2

@@ -47,6 +47,34 @@ class TestMiniMaxM2SerialRMSNorm(CustomTestCase):
         torch.testing.assert_close(out1, _reference(x1, w1), atol=2e-2, rtol=2e-2)
         torch.testing.assert_close(out2, _reference(x2, w2), atol=2e-2, rtol=2e-2)
 
+    def test_noncontiguous_feature_axis(self):
+        torch.manual_seed(1)
+        kwargs = dict(dtype=torch.bfloat16, device=self.device)
+        x1 = torch.randn(192, 37, **kwargs).t()
+        x2 = torch.randn(37, 128, **kwargs)[:, ::2]
+        w1 = torch.randn(192, **kwargs)
+        w2 = torch.randn(64, **kwargs)
+
+        out1, out2 = _serial_rmsnorm(x1, x2, w1, w2)
+
+        torch.testing.assert_close(out1, _reference(x1, w1), atol=2e-2, rtol=2e-2)
+        torch.testing.assert_close(out2, _reference(x2, w2), atol=2e-2, rtol=2e-2)
+
+    def test_noncontiguous_weights_and_statistics(self):
+        torch.manual_seed(2)
+        kwargs = dict(dtype=torch.bfloat16, device=self.device)
+        x1 = torch.randn(37, 192, **kwargs)
+        x2 = torch.randn(37, 64, **kwargs)
+        w1 = torch.randn(384, **kwargs)[::2]
+        w2 = torch.randn(128, **kwargs)[1::2]
+        sums = rms_sumsq_serial(x1, x2)
+        strided_sums = torch.stack((sums, torch.zeros_like(sums)), dim=1)[:, 0]
+
+        out1, out2 = rms_apply_serial(x1, x2, w1, w2, strided_sums, eps=EPS)
+
+        torch.testing.assert_close(out1, _reference(x1, w1), atol=2e-2, rtol=2e-2)
+        torch.testing.assert_close(out2, _reference(x2, w2), atol=2e-2, rtol=2e-2)
+
     def test_row_offsets_past_int32(self):
         # (B - 1) * D1 >= 2**31, so int32 row offsets wrap on the last rows.
         D1, D2 = 4096, 128
